@@ -27,7 +27,7 @@ export class PixivApi {
   }
 
   async get(path, params = {}, { retryAuth = true } = {}) {
-    await sleep(this.delay);
+    if (this.delay > 0) await sleep(this.delay * 1000);
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
       if (v === undefined || v === null || v === '') continue;

@@ -14,6 +14,7 @@ export const DEFAULTS = {
   out: './downloads',
   minBookmarks: 0,
   maxBookmarks: null,
+  maxWorkPages: null,
   limit: null,
   maxPages: 200,
   since: null,

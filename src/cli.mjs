@@ -30,6 +30,7 @@ const HELP = `pixiv-tag-dl (ptdl) —— 按标签 + 最低收藏数下载 Pixiv
   -o, --out <dir>            输出目录（默认 ./downloads）
   -m, --min-bookmarks <n>    收藏数下限（默认 0）
       --max-bookmarks <n>    收藏数上限
+      --max-work-pages <n>   作品页数上限（如 1 表示只下纯单图，跳过多页套图）
   -n, --limit <n>            本次最多下载作品数
       --max-pages <n>        每个窗口最多搜索页数（默认 200）
       --since <YYYY-MM-DD>   起始日期
@@ -83,6 +84,7 @@ function parseCli(argv) {
       out: { type: 'string', short: 'o' },
       'min-bookmarks': { type: 'string', short: 'm' },
       'max-bookmarks': { type: 'string' },
+      'max-work-pages': { type: 'string' },
       limit: { type: 'string', short: 'n' },
       'max-pages': { type: 'string' },
       since: { type: 'string' },
@@ -127,6 +129,7 @@ function cliToConfig(values) {
     out: 'out',
     'min-bookmarks': 'minBookmarks',
     'max-bookmarks': 'maxBookmarks',
+    'max-work-pages': 'maxWorkPages',
     limit: 'limit',
     'max-pages': 'maxPages',
     since: 'since',
@@ -156,7 +159,7 @@ function cliToConfig(values) {
   for (const [key, cfgKey] of Object.entries(map)) {
     if (values[key] !== undefined) out[cfgKey] = values[key];
   }
-  for (const k of ['minBookmarks', 'maxBookmarks', 'limit', 'maxPages', 'ugoiraWidth', 'jobs', 'delay', 'retries', 'timeout']) {
+  for (const k of ['minBookmarks', 'maxBookmarks', 'maxWorkPages', 'limit', 'maxPages', 'ugoiraWidth', 'jobs', 'delay', 'retries', 'timeout']) {
     if (out[k] !== undefined && out[k] !== null) out[k] = toNum(out[k], k);
   }
   return out;
@@ -170,6 +173,9 @@ function validateCommon(config) {
   if (!['gif', 'mp4', 'zip', 'skip'].includes(config.ugoira)) throw new UserError('--ugoira 只能是 gif/mp4/zip/skip', 2);
   if (config.minBookmarks < 0 || (config.maxBookmarks != null && config.maxBookmarks < config.minBookmarks)) {
     throw new UserError('收藏数范围不合法', 2);
+  }
+  if (config.maxWorkPages != null && (!Number.isInteger(config.maxWorkPages) || config.maxWorkPages < 1)) {
+    throw new UserError('--max-work-pages 需要大于等于 1 的整数', 2);
   }
   if (config.since && !/^\d{4}-\d{2}-\d{2}$/.test(config.since)) throw new UserError('--since 需要 YYYY-MM-DD', 2);
   if (config.until && !/^\d{4}-\d{2}-\d{2}$/.test(config.until)) throw new UserError('--until 需要 YYYY-MM-DD', 2);

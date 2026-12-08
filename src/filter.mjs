@@ -7,6 +7,9 @@ export function passesFilter(work, opts) {
   if (bookmarks < (opts.minBookmarks ?? 0)) return false;
   if (opts.maxBookmarks != null && bookmarks > opts.maxBookmarks) return false;
 
+  const pageCount = Number(work.page_count ?? 1);
+  if (opts.maxWorkPages != null && pageCount > opts.maxWorkPages) return false;
+
   if (opts.type && opts.type !== 'all') {
     const t = work.type === 'ugoira' ? 'illust' : work.type;
     if (t !== opts.type) return false;

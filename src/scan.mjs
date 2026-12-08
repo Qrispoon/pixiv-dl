@@ -8,6 +8,16 @@ import { addDays, dayOf, sleep } from './common.mjs';
 
 const OFFSET_LIMIT = 4500;
 const PAGE_SIZE = 30;
+// Pixiv App API 在传 end_date 时会将单次查询隐式钳制在约 1 年内；
+// 显式按 <=360 天分段向前滑动，避免未触及 offset 上限时提前中止。
+const MAX_WINDOW_DAYS = 360;
+// Pixiv 2007-09-10 上线，未指定 --since 时以此为最早下界。
+export const PIXIV_EPOCH = '2007-09-10';
+
+function clampWindowStart(end, floor) {
+  const candidate = addDays(end, -MAX_WINDOW_DAYS);
+  return candidate < floor ? floor : candidate;
+}
 
 function cursorKey(word, opts) {
   return [word, opts.exact ? 'exact' : 'partial', opts.sort ?? 'date', opts.type, opts.r18, opts.ai, opts.since ?? '', opts.until ?? ''].join('|');
@@ -65,15 +75,19 @@ async function scanWindow(api, {
 export async function* scanTag(api, { word, opts, state, log, seen }) {
   const key = cursorKey(word, opts);
   const cursor = state.getCursor(key);
-  let start = cursor?.start ?? opts.since ?? null;
+  const floor = opts.since ?? PIXIV_EPOCH;
   let end = cursor?.end ?? opts.until ?? null;
   let offset = cursor?.offset ?? 0;
   let loops = 0;
 
   if (!end) throw new Error('内部错误：until 未设置');
 
+  let start = cursor?.start ?? clampWindowStart(end, floor);
+  if (start < floor) start = floor;
+
   while (true) {
     if (++loops > 5000) throw new Error('扫描窗口循环次数异常，已中止（可能是 API 行为变化）');
+    if (end < floor) break;
 
     const desc = await scanWindow(api, {
       word,
@@ -85,7 +99,7 @@ export async function* scanTag(api, { word, opts, state, log, seen }) {
       maxPages: opts.maxPages,
       onPage: async ({ offset: nextOffset, pages }) => {
         state.setCursor(key, { start, end, offset: nextOffset });
-        log?.verbose?.(`[${word}] 扫描 ${start ?? '最早'} ~ ${end}，第 ${pages} 页（offset ${nextOffset - PAGE_SIZE}）`);
+        log?.verbose?.(`[${word}] 扫描 ${start} ~ ${end}，第 ${pages} 页（offset ${nextOffset - PAGE_SIZE}）`);
       },
     });
 
@@ -95,11 +109,23 @@ export async function* scanTag(api, { word, opts, state, log, seen }) {
       yield work;
     }
 
-    if (!desc.capped) break; // 窗口扫完
-
     if (desc.limited) {
       log?.warn?.(`[${word}] 达到 --max-pages 限制，停止该标签（可重跑续扫）`);
       return;
+    }
+
+    if (!desc.capped) {
+      // 当前窗口完整扫完：若还没到下界 floor，继续向前滑到上一个 <=360 天窗口
+      if (start <= floor) {
+        state.setCursor(key, { start: floor, end: addDays(floor, -1), offset: 0 });
+        break;
+      }
+      end = addDays(start, -1);
+      start = clampWindowStart(end, floor);
+      offset = 0;
+      state.setCursor(key, { start, end, offset: 0 });
+      await sleep(200);
+      continue;
     }
 
     const lastDay = dayOf(String(desc.lastDate ?? end));
@@ -129,16 +155,22 @@ export async function* scanTag(api, { word, opts, state, log, seen }) {
         log?.verbose?.(`[${word}] ${lastDay} 双向枚举边界已接上`);
       }
       end = addDays(lastDay, -1);
-      start = opts.since ?? null;
+      start = clampWindowStart(end, floor);
       offset = 0;
-      if (opts.since && end < opts.since) break;
+      state.setCursor(key, { start, end, offset: 0 });
+      if (end < floor) break;
       continue;
     }
 
-    // 缩小窗口：若上限恰好落在窗口末日，则收窄到该单日；否则把 end 移到该日
-    if (end === lastDay) start = lastDay;
-    else end = lastDay;
+    // 缩小窗口：若上限恰好落在窗口末日，则收窄到该单日；否则把 end 移到该日（保留重叠一天防漏）
+    if (end === lastDay) {
+      start = lastDay;
+    } else {
+      end = lastDay;
+      start = clampWindowStart(end, floor);
+    }
     offset = 0;
+    state.setCursor(key, { start, end, offset: 0 });
     await sleep(200);
   }
 }

@@ -34,6 +34,14 @@ test('类型过滤', () => {
   assert.equal(passesFilter({ ...base, type: 'manga' }, { ...opts, type: 'illust' }), false);
 });
 
+test('作品页数上限过滤（跳过套图）', () => {
+  assert.equal(passesFilter({ ...base, page_count: 1 }, { ...opts, maxWorkPages: 1 }), true);
+  assert.equal(passesFilter({ ...base, page_count: 2 }, { ...opts, maxWorkPages: 1 }), false);
+  assert.equal(passesFilter({ ...base, page_count: 3 }, { ...opts, maxWorkPages: 3 }), true);
+  assert.equal(passesFilter({ ...base, page_count: 4 }, { ...opts, maxWorkPages: 3 }), false);
+  assert.equal(passesFilter({ ...base, page_count: 20 }, { ...opts, maxWorkPages: null }), true);
+});
+
 test('搜索参数映射', () => {
   const p = searchParamsFor({ exact: true, sort: 'date', r18: 'exclude', ai: 'exclude' });
   assert.equal(p.search_target, 'exact_match_for_tags');
